@@ -1,0 +1,9 @@
+{
+  "name": "mando-juego-vercel",
+  "version": "1.0.0",
+  "description": "API Gateway para mando virtual usando Pusher en Vercel",
+  "main": "api/input.js",
+  "dependencies": {
+    "pusher": "^5.2.0"
+  }
+}

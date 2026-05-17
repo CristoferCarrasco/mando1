@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Virtual Gamepad</title>
+<style>
+:root {
+  --bg:     #080810;
+  --panel:  #10101e;
+  --border: rgba(255,255,255,0.07);
+  --text:   #6666aa;
+  --blue:   #00aaff;
+  --green:  #00ff88;
+  --red:    #ff3366;
+  --yellow: #ffcc00;
+}
+
+* {
+  margin: 0; padding: 0;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+
+/* ── FONDO ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background:
+    radial-gradient(ellipse 55% 90% at 10% 50%, rgba(0,170,255,0.06) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 90% at 90% 50%, rgba(255,51,102,0.06) 0%, transparent 65%);
+  pointer-events: none;
+}
+
+/* ════════════════════════════════════════════
+   LAYOUT PRINCIPAL
+   ┌──────────────────────────────────────────┐
+   │ [L2/L1]    [BACK] [START]    [R1/R2]     │ 20%
+   ├─────────────┬──────────┬─────────────────┤
+   │  DPAD       │  ●       │  FACE           │ 80%
+   │  STICK-L    │          │  STICK-R        │
+   └─────────────┴──────────┴─────────────────┘
+═══════════════════════════════════════════════ */
+
+.gamepad {
+  position: fixed; inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── FILA HOMBROS ── */
+.row-top {
+  height: 22%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 8px 3vw 0;
+  flex-shrink: 0;
+}
+
+.sh-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+}
+
+.sh-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #22223a 0%, #141428 100%);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: 'Courier New', monospace;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.07) inset;
+  transition: transform .06s, background .06s, color .06s, box-shadow .06s;
+}
+
+.sh-l1, .sh-r1 { width: 14vw; height: 8vh; font-size: clamp(13px, 2.8vw, 22px); max-width: 105px; }
+.sh-l2, .sh-r2 { width: 10vw; height: 5.5vh; font-size: clamp(11px, 2.2vw, 17px); max-width: 78px;
+  border-radius: 5px 5px 8px 8px;
+  background: linear-gradient(180deg, #1a1a2e 0%, #0e0e20 100%);
+}
+
+.sh-btn.pressed {
+  transform: translateY(3px) scale(0.96);
+  background: linear-gradient(180deg, #142040 0%, #0c1830 100%);
+  color: var(--blue);
+  box-shadow: 0 0 16px rgba(0,170,255,0.4), 0 0 3px rgba(0,0,0,0.4);
+}
+
+/* META CENTER */
+.meta-center {
+  display: flex;
+  align-items: flex-start;
+  gap: 2vw;
+  padding-top: 10px;
+}
+
+.meta-btn {
+  width: 11vw; height: 5.5vh;
+  max-width: 80px; max-height: 38px;
+  min-width: 52px;
+  background: linear-gradient(180deg, #1c1c30 0%, #10101e 100%);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 20px;
+  color: var(--text);
+  font-size: clamp(9px, 1.8vw, 14px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  transition: transform .06s, box-shadow .06s, color .06s;
+}
+
+.meta-btn.pressed {
+  transform: scale(0.90);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(255,255,255,0.2);
+}
+
+/* ── FILA PRINCIPAL ── */
+.row-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.half {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 2vh 2vw 3vh;
+  width: 35%;
+}
+
+.center-spacer {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255,255,255,0.06);
+  font-size: 3vw;
+  letter-spacing: 0.3em;
+}
+
+/* ── D-PAD ── */
+.dpad {
+  position: relative;
+  /* tamaño basado en vh para aprovechar pantalla landscape */
+  width: min(22vw, 30vh);
+  height: min(22vw, 30vh);
+  flex-shrink: 0;
+}
+
+.dp {
+  position: absolute;
+  background: linear-gradient(180deg, #1e1e34 0%, #131326 100%);
+  border: 1px solid rgba(255,255,255,0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255,255,255,0.28);
+  font-size: clamp(13px, 3vw, 22px);
+  cursor: pointer;
+  transition: background .05s, box-shadow .05s, color .05s;
+}
+
+.dp.pressed {
+  background: linear-gradient(180deg, #162038 0%, #0e1828 100%);
+  box-shadow: 0 0 14px rgba(0,170,255,0.35);
+  color: var(--blue);
+}
+
+.dp-up,   .dp-down  { width: 33.33%; height: 33.33%; left: 33.33%; }
+.dp-up   { top: 0;    border-radius: 8px 8px 0 0; }
+.dp-down { bottom: 0; border-radius: 0 0 8px 8px; }
+.dp-left, .dp-right { width: 33.33%; height: 33.33%; top: 33.33%; }
+.dp-left  { left:  0; border-radius: 8px 0 0 8px; }
+.dp-right { right: 0; border-radius: 0 8px 8px 0; }
+.dp-mid   {
+  position: absolute;
+  width: 33.33%; height: 33.33%; left: 33.33%; top: 33.33%;
+  background: #0b0b1a; pointer-events: none;
+}
+
+/* ── BOTONES DE CARA ── */
+.face {
+  position: relative;
+  width: min(22vw, 30vh);
+  height: min(22vw, 30vh);
+  flex-shrink: 0;
+}
+
+.fb {
+  position: absolute;
+  width: 33.33%; height: 33.33%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: clamp(13px, 3vw, 22px);
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.1) inset;
+  transition: transform .06s, filter .06s, box-shadow .06s;
+  letter-spacing: 0.01em;
+}
+
+.fb.pressed {
+  transform: scale(0.87);
+  filter: brightness(1.5);
+}
+
+.fb-a { background:#092016; color:var(--green);  border:1px solid rgba(0,255,136,0.3);  bottom:0;   left:33.33%; }
+.fb-b { background:#1e0810; color:var(--red);    border:1px solid rgba(255,51,102,0.3); top:33.33%; right:0;     }
+.fb-x { background:#080e20; color:var(--blue);   border:1px solid rgba(0,170,255,0.3);  top:33.33%; left:0;      }
+.fb-y { background:#1e1808; color:var(--yellow); border:1px solid rgba(255,204,0,0.3);  top:0;      left:33.33%; }
+
+.fb-a.pressed { box-shadow: 0 0 20px var(--green),  0 1px 0 rgba(255,255,255,0.1) inset; }
+.fb-b.pressed { box-shadow: 0 0 20px var(--red),    0 1px 0 rgba(255,255,255,0.1) inset; }
+.fb-x.pressed { box-shadow: 0 0 20px var(--blue),   0 1px 0 rgba(255,255,255,0.1) inset; }
+.fb-y.pressed { box-shadow: 0 0 20px var(--yellow), 0 1px 0 rgba(255,255,255,0.1) inset; }
+
+/* ── STICKS ANALÓGICOS ── */
+.stick-wrap {
+  position: relative;
+  width: min(16vw, 22vh);
+  height: min(16vw, 22vh);
+  flex-shrink: 0;
+}
+
+.stick-base {
+  width: 100%; height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #1c1c2e, #060610);
+  border: 1px solid rgba(255,255,255,0.07);
+  box-shadow:
+    0 6px 20px rgba(0,0,0,0.75),
+    inset 0 3px 10px rgba(0,0,0,0.95),
+    inset 0 -1px 0 rgba(255,255,255,0.03);
+  position: relative;
+  overflow: hidden;
+}
+
+.stick-base::after {
+  content: '';
+  position: absolute;
+  inset: 16%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #0d0d20 0%, #050510 100%);
+  box-shadow: inset 0 2px 6px rgba(0,0,0,1);
+}
+
+.stick-thumb {
+  position: absolute;
+  width: 44%; height: 44%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 26%, #3e3e5c, #1a1a2e);
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.09) inset;
+  z-index: 2;
+  cursor: grab;
+  transition: box-shadow .1s;
+}
+
+.stick-thumb.active {
+  cursor: grabbing;
+  box-shadow: 0 0 18px rgba(0,170,255,0.55), 0 1px 0 rgba(255,255,255,0.09) inset;
+}
+
+/* ── STATUS ── */
+.status {
+  position: fixed;
+  bottom: max(env(safe-area-inset-bottom, 0px), 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(6,6,16,0.92);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 20px;
+  padding: 3px 14px;
+  font-size: clamp(9px, 1.5vw, 11px);
+  color: var(--text);
+  letter-spacing: 0.09em;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+.status span { color: var(--blue); }
+</style>
+</head>
+<body>
+
+<div class="gamepad">
+
+  <!-- HOMBROS -->
+  <div class="row-top">
+
+    <div class="sh-group">
+      <div class="sh-btn sh-l2" data-btn="L2">L2</div>
+      <div class="sh-btn sh-l1" data-btn="L1">L1</div>
+    </div>
+
+    <div class="meta-center">
+      <div class="meta-btn" data-btn="BACK">☰ BACK</div>
+      <div class="meta-btn" data-btn="START">START ▶</div>
+    </div>
+
+    <div class="sh-group">
+      <div class="sh-btn sh-r2" data-btn="R2">R2</div>
+      <div class="sh-btn sh-r1" data-btn="R1">R1</div>
+    </div>
+
+  </div>
+
+  <!-- ZONA PRINCIPAL -->
+  <div class="row-main">
+
+    <!-- IZQUIERDA: D-Pad + Stick L -->
+    <div class="half">
+      <div class="dpad">
+        <div class="dp dp-up"    data-btn="UP">▲</div>
+        <div class="dp dp-down"  data-btn="DOWN">▼</div>
+        <div class="dp dp-left"  data-btn="LEFT">◀</div>
+        <div class="dp dp-right" data-btn="RIGHT">▶</div>
+        <div class="dp-mid"></div>
+      </div>
+      <div class="stick-wrap" id="stickLeft">
+        <div class="stick-base">
+          <div class="stick-thumb" id="thumbLeft"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTRO -->
+    <div class="center-spacer">◆</div>
+
+    <!-- DERECHA: Botones de cara + Stick R -->
+    <div class="half">
+      <div class="face">
+        <div class="fb fb-y" data-btn="Y">Y</div>
+        <div class="fb fb-a" data-btn="A">A</div>
+        <div class="fb fb-x" data-btn="X">X</div>
+        <div class="fb fb-b" data-btn="B">B</div>
+      </div>
+      <div class="stick-wrap" id="stickRight">
+        <div class="stick-base">
+          <div class="stick-thumb" id="thumbRight"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="status">GAMEPAD · <span id="lastInput">—</span></div>
+
+<script>
+// ── STATE ────────────────────────────────────────────────────────────────────
+const state = {
+  buttons: {},
+  sticks: { left: {x:0,y:0}, right: {x:0,y:0} }
+};
+
+// ── ENVÍO DE INPUT A LA NUBE (VERCEL / PUSHER) ─────────────────────────────────
+async function enviarInput(action, stateVal) {
+  try {
+    fetch('/api/input', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, state: stateVal }),
+      keepalive: true // Mantiene el fetch activo incluso si se suelta rápido
+    });
+  } catch (e) {
+    console.error("Error enviando comando a Vercel:", e);
+  }
+}
+
+// ── BOTONES ──────────────────────────────────────────────────────────────────
+function pressBtn(el, name) {
+  el.classList.add('pressed');
+  state.buttons[name] = true;
+  setStatus(name);
+  enviarInput(name, 'down'); // Enviar a la PC
+  fire('buttondown', { button: name });
+}
+
+function releaseBtn(el, name) {
+  el.classList.remove('pressed');
+  state.buttons[name] = false;
+  enviarInput(name, 'up'); // Enviar a la PC
+  fire('buttonup', { button: name });
+}
+
+document.querySelectorAll('[data-btn]').forEach(el => {
+  const name = el.dataset.btn;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    pressBtn(el, name);
+  });
+  el.addEventListener('pointerup',          e => { e.preventDefault(); releaseBtn(el, name); });
+  el.addEventListener('pointercancel',      e => releaseBtn(el, name));
+  el.addEventListener('lostpointercapture', e => { if (state.buttons[name]) releaseBtn(el, name); });
+});
+
+// ── STICKS ANALÓGICOS (A DIGITAL CON DEADZONE) ────────────────────────────────
+// Estado para rastrear las direcciones digitales de los sticks
+const stickStates = {
+  left: { up: false, down: false, left: false, right: false },
+  right: { up: false, down: false, left: false, right: false }
+};
+
+function processStickDigital(stickKey, x, y) {
+  const DEADZONE = 0.45; // Mismo umbral que el script de Python
+  
+  const directions = {
+    up: y < -DEADZONE,
+    down: y > DEADZONE,
+    left: x < -DEADZONE,
+    right: x > DEADZONE
+  };
+
+  const prefix = stickKey === 'left' ? 'MOVE_' : 'CAM_';
+
+  for (const dir in directions) {
+    const isPressed = directions[dir];
+    const wasPressed = stickStates[stickKey][dir];
+    const actionName = prefix + dir.toUpperCase(); // Ej: MOVE_UP, CAM_LEFT
+
+    if (isPressed && !wasPressed) {
+      stickStates[stickKey][dir] = true;
+      enviarInput(actionName, 'down');
+    } else if (!isPressed && wasPressed) {
+      stickStates[stickKey][dir] = false;
+      enviarInput(actionName, 'up');
+    }
+  }
+}
+
+function setupStick(wrapId, thumbId, key) {
+  const wrap  = document.getElementById(wrapId);
+  const base  = wrap.querySelector('.stick-base');
+  const thumb = document.getElementById(thumbId);
+
+  let active = false, pid = null, ox = 0, oy = 0;
+
+  function radius() { return base.getBoundingClientRect().width * 0.32; }
+
+  base.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (active) return;
+    active = true;
+    pid = e.pointerId;
+    base.setPointerCapture(e.pointerId);
+    thumb.classList.add('active');
+    const r = base.getBoundingClientRect();
+    ox = r.left + r.width  / 2;
+    oy = r.top  + r.height / 2;
+    move(e);
+  });
+
+  base.addEventListener('pointermove', e => {
+    if (!active || e.pointerId !== pid) return;
+    e.preventDefault();
+    move(e);
+  });
+
+  base.addEventListener('pointerup',     end);
+  base.addEventListener('pointercancel', end);
+
+  function move(e) {
+    const r  = radius();
+    let dx = e.clientX - ox;
+    let dy = e.clientY - oy;
+    const d = Math.hypot(dx, dy);
+    if (d > r) { dx = dx/d*r; dy = dy/d*r; }
+
+    thumb.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+
+    const nx = +(dx/r).toFixed(3);
+    const ny = +(dy/r).toFixed(3);
+    state.sticks[key] = { x: nx, y: ny };
+    setStatus(`${key === 'left' ? 'LS' : 'RS'} (${nx}, ${ny})`);
+    
+    // Ejecutar procesamiento digital
+    processStickDigital(key, nx, ny);
+    
+    fire('stickchange', { stick: key, x: nx, y: ny });
+  }
+
+  function end(e) {
+    if (e.pointerId !== pid) return;
+    active = false; pid = null;
+    thumb.classList.remove('active');
+    thumb.style.transform = 'translate(-50%, -50%)';
+    state.sticks[key] = { x: 0, y: 0 };
+    
+    processStickDigital(key, 0, 0); // Libera direcciones del stick
+    
+    fire('stickchange', { stick: key, x: 0, y: 0 });
+  }
+}
+
+setupStick('stickLeft',  'thumbLeft',  'left');
+setupStick('stickRight', 'thumbRight', 'right');
+
+// ── STATUS ───────────────────────────────────────────────────────────────────
+let _t;
+const lastEl = document.getElementById('lastInput');
+function setStatus(msg) {
+  lastEl.textContent = msg;
+  clearTimeout(_t);
+  _t = setTimeout(() => { lastEl.textContent = '—'; }, 1400);
+}
+
+// ── EVENTOS Y API PÚBLICA ────────────────────────────────────────────────────
+function fire(type, detail) {
+  window.dispatchEvent(new CustomEvent('gamepad:' + type, { detail }));
+}
+
+window.virtualGamepad = {
+  getState:      () => JSON.parse(JSON.stringify(state)),
+  onButtonDown:  cb => window.addEventListener('gamepad:buttondown',  e => cb(e.detail)),
+  onButtonUp:    cb => window.addEventListener('gamepad:buttonup',    e => cb(e.detail)),
+  onStickChange: cb => window.addEventListener('gamepad:stickchange', e => cb(e.detail))
+};
+</script>
+</body>
+</html>
